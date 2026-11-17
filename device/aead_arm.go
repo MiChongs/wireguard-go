@@ -11,9 +11,8 @@ import (
 	"crypto/cipher"
 	"os"
 
+	asmAEAD "github.com/sagernet/wireguard-go/tsasm/arm/chacha20poly1305"
 	"golang.org/x/crypto/chacha20poly1305"
-
-	asmAEAD "github.com/tailscale/wireguard-go/tsasm/arm/chacha20poly1305"
 )
 
 // chacha20poly1305New returns a ChaCha20-Poly1305 AEAD. On GOARCH=arm

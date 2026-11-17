@@ -144,11 +144,11 @@ func setGSOSize(control *[]byte, gsoSize uint16) {
 	}
 	*control = (*control)[:cap(*control)]
 	gsoControl := (*control)[existingLen:]
-	hdr := (*unix.Cmsghdr)(unsafe.Pointer(&(gsoControl)[0]))
+	hdr := (*unix.Cmsghdr)(unsafe.Pointer(&gsoControl[0]))
 	hdr.Level = socketOptionLevelUDP
 	hdr.Type = socketOptionUDPSegment
 	hdr.SetLen(unix.CmsgLen(sizeOfGSOData))
-	copy((gsoControl)[unix.SizeofCmsghdr:], unsafe.Slice((*byte)(unsafe.Pointer(&gsoSize)), sizeOfGSOData))
+	copy(gsoControl[unix.SizeofCmsghdr:], unsafe.Slice((*byte)(unsafe.Pointer(&gsoSize)), sizeOfGSOData))
 	*control = (*control)[:existingLen+space]
 }
 

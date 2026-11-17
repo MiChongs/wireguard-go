@@ -164,7 +164,7 @@ func findViolations(edges []Edge, fset *token.FileSet) []Violation {
 
 // findLongerCycles finds all elementary cycles in the directed graph.
 // Returns unique cycles (each as a slice of LockIDs).
-func findLongerCycles(adj map[LockID]map[LockID]bool) [][](LockID) {
+func findLongerCycles(adj map[LockID]map[LockID]bool) [][]LockID {
 	var cycles [][]LockID
 
 	// Standard DFS-based cycle detection

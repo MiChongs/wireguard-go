@@ -11,10 +11,9 @@ import (
 	"crypto/cipher"
 	"os"
 
+	asmAEAD "github.com/sagernet/wireguard-go/tsasm/amd64/chacha20poly1305"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/sys/cpu"
-
-	asmAEAD "github.com/tailscale/wireguard-go/tsasm/amd64/chacha20poly1305"
 )
 
 /*

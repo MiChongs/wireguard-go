@@ -13,9 +13,8 @@ import (
 	"errors"
 	"unsafe"
 
-	"golang.org/x/sys/cpu"
-
 	xchacha20poly1305 "golang.org/x/crypto/chacha20poly1305"
+	"golang.org/x/sys/cpu"
 )
 
 const (
