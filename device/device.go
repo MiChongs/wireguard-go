@@ -1011,3 +1011,8 @@ func (device *Device) BindClose() error {
 	device.net.Unlock()
 	return err
 }
+
+// AllowedIPs returns the device's cryptokey routing table.
+func (device *Device) AllowedIPs() *AllowedIPs {
+	return &device.allowedips
+}
