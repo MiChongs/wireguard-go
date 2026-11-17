@@ -63,6 +63,10 @@ type Bind interface {
 	// additional encapsulation. The length of bufs must not exceed BatchSize().
 	Send(bufs [][]byte, ep Endpoint, offset int) error
 
+	// SetReservedForEndpoint sets the three reserved header bytes written to
+	// every message sent to destination.
+	SetReservedForEndpoint(destination netip.AddrPort, reserved [3]byte)
+
 	// ParseEndpoint creates a new endpoint from a string.
 	ParseEndpoint(s string) (Endpoint, error)
 
@@ -134,6 +138,7 @@ type PeerAwareEndpoint interface {
 
 var (
 	ErrBindAlreadyOpen   = errors.New("bind is already open")
+	ErrRebindRequired    = errors.New("bind must be reopened")
 	ErrWrongEndpointType = errors.New("endpoint type does not correspond with bind type")
 )
 
