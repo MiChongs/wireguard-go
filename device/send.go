@@ -92,6 +92,7 @@ func (peer *Peer) SendKeepalive() {
 		if queued := peer.doIfRunning(func() {
 			select {
 			case peer.queue.staged <- elemsContainer:
+				peer.stagedPackets.Add(1)
 				peer.device.log.Verbosef("%v - Sending keepalive packet", peer)
 			default:
 				peer.device.PutOutboundElement(elem)
@@ -458,11 +459,13 @@ func (peer *Peer) StagePackets(elems *QueueOutboundElementsContainer) {
 		for {
 			select {
 			case peer.queue.staged <- elems:
+				peer.stagedPackets.Add(int32(len(elems.elems)))
 				return
 			default:
 			}
 			select {
 			case tooOld := <-peer.queue.staged:
+				peer.stagedPackets.Add(-int32(len(tooOld.elems)))
 				for _, elem := range tooOld.elems {
 					peer.device.PutOutboundElement(elem)
 				}
@@ -495,6 +498,7 @@ top:
 		var elemsContainerOOO *QueueOutboundElementsContainer
 		select {
 		case elemsContainer := <-peer.queue.staged:
+			peer.stagedPackets.Add(-int32(len(elemsContainer.elems)))
 			i := 0
 			for _, elem := range elemsContainer.elems {
 				elem.peer = peer
@@ -539,6 +543,7 @@ func (peer *Peer) FlushStagedPackets() {
 	for {
 		select {
 		case elemsContainer := <-peer.queue.staged:
+			peer.stagedPackets.Add(-int32(len(elemsContainer.elems)))
 			for _, elem := range elemsContainer.elems {
 				peer.device.PutOutboundElement(elem)
 			}
@@ -647,6 +652,7 @@ func (peer *Peer) processOutboundContainer(elemsContainer *QueueOutboundElements
 
 	device := peer.device
 	defer device.PutOutboundElementsContainer(elemsContainer)
+	defer peer.releaseOutboundPackets(len(elemsContainer.elems))
 
 	// Wait for RoutineEncryption to finish filling the container. After
 	// Wait returns we have happens-before with that goroutine and are the

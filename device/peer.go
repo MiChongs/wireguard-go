@@ -36,6 +36,17 @@ type Peer struct {
 		queueReaders sync.WaitGroup
 	}
 
+	// stagedPackets counts packets in queue.staged; queuedOutboundPackets
+	// counts packets between queue.outbound and transmission. Packet injection
+	// uses them for admission control and, through outboundSpace, to wait for
+	// room in the pipeline.
+	stagedPackets         atomic.Int32
+	queuedOutboundPackets atomic.Int32
+	outboundSpace         struct {
+		sync.Mutex
+		ready chan struct{}
+	}
+
 	keypairs            Keypairs
 	handshake           Handshake
 	device              *Device
@@ -290,6 +301,7 @@ func (peer *Peer) Start() {
 	// reset routine state
 	peer.runningState.queueReaders.Wait()
 	peer.runningState.queueReaders.Add(2)
+	peer.queuedOutboundPackets.Store(0)
 
 	peer.handshake.mutex.Lock()
 	peer.handshake.lastSentHandshake = time.Now().Add(-(RekeyTimeout + time.Second))
@@ -379,6 +391,7 @@ func (peer *Peer) ExpireCurrentKeypairs() {
 // pools for later re-use.
 func (peer *Peer) queueOutboundIfRunning(elems *QueueOutboundElementsContainer) (queued bool) {
 	if queued = peer.doIfRunning(func() {
+		peer.queuedOutboundPackets.Add(int32(len(elems.elems)))
 		elems.filling.Add(1)
 		peer.queue.outbound <- elems
 		peer.device.queue.encryption.c <- elems
@@ -488,6 +501,7 @@ func (peer *Peer) Stop() {
 	if !peer.runningState.isRunning.Swap(false) {
 		return
 	}
+	peer.wakeOutboundWaiters()
 
 	peer.waitQueueActors()
 
