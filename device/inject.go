@@ -71,8 +71,9 @@ func gatherPacketBytes(packetSlices [][]byte, offset int, destination []byte) bo
 // newInputElement copies an injected packet into a packet buffer laid out the
 // way RoutineReadFromTUN leaves TUN reads: the plaintext starts after
 // outboundPlaintextHeadroom and is followed by outboundPlaintextTailroom, so
-// encryption can grow it in place.
-func (device *Device) newInputElement(packetSlices ...[]byte) *QueueOutboundElement {
+// encryption can grow it in place. Without wait it returns nil instead of
+// waiting for a bounded pool, so a caller's shared read loop never blocks.
+func (device *Device) newInputElement(wait bool, packetSlices ...[]byte) *QueueOutboundElement {
 	var totalLength int
 	for _, packetSlice := range packetSlices {
 		totalLength += len(packetSlice)
@@ -81,13 +82,29 @@ func (device *Device) newInputElement(packetSlices ...[]byte) *QueueOutboundElem
 		return nil
 	}
 	required := outboundPlaintextHeadroom + totalLength + outboundPlaintextTailroom
+	small := required <= smallPacketBufSize
 	var buf *packetBuf
-	if required <= smallPacketBufSize {
+	switch {
+	case small && wait:
 		buf = device.getSmallPacketBuf()
-	} else {
+	case small:
+		buf = device.tryGetSmallPacketBuf()
+	case wait:
 		buf = device.getPacketBuf()
+	default:
+		buf = device.tryGetPacketBuf()
+	}
+	if buf == nil {
+		return nil
 	}
 	if required > len(buf.slab) {
+		buf.decRef()
+		return nil
+	}
+	var elem *QueueOutboundElement
+	if wait {
+		elem = device.GetOutboundElement()
+	} else if elem = device.tryGetOutboundElement(); elem == nil {
 		buf.decRef()
 		return nil
 	}
@@ -96,7 +113,6 @@ func (device *Device) newInputElement(packetSlices ...[]byte) *QueueOutboundElem
 	for _, packetSlice := range packetSlices {
 		n += copy(packet[n:], packetSlice)
 	}
-	elem := device.GetOutboundElement()
 	elem.buffer = buf
 	elem.plaintextOffset = outboundPlaintextHeadroom
 	elem.packet = packet[: n : n+outboundPlaintextTailroom]
@@ -104,7 +120,8 @@ func (device *Device) newInputElement(packetSlices ...[]byte) *QueueOutboundElem
 }
 
 // InputPackets injects whole IP packets without waiting: packets for a peer
-// whose pipeline is full are dropped. Packets matching no peer are returned.
+// whose pipeline is full, or arriving while the device's bounded pools are
+// exhausted, are dropped. Packets matching no peer are returned.
 func (device *Device) InputPackets(packets []*InputPacketRef) []*InputPacketRef {
 	var unmatched []*InputPacketRef
 	elemsByPeer := make(map[*Peer][]*QueueOutboundElementsContainer)
@@ -117,20 +134,28 @@ func (device *Device) InputPackets(packets []*InputPacketRef) []*InputPacketRef 
 		if peer.stagedPackets.Load() >= maxStagedPackets || peer.queuedOutboundPackets.Load() >= maxQueuedOutboundPackets {
 			continue
 		}
-		elem := device.newInputElement(packetRef.PacketSlices...)
-		if elem == nil {
-			continue
-		}
 		containers := elemsByPeer[peer]
 		if len(containers) == 0 || len(containers[len(containers)-1].elems) >= device.BatchSize() {
-			containers = append(containers, device.GetOutboundElementsContainer())
+			container := device.tryGetOutboundElementsContainer()
+			if container == nil {
+				continue
+			}
+			containers = append(containers, container)
 			elemsByPeer[peer] = containers
+		}
+		elem := device.newInputElement(false, packetRef.PacketSlices...)
+		if elem == nil {
+			continue
 		}
 		elemsForPeer := containers[len(containers)-1]
 		elemsForPeer.elems = append(elemsForPeer.elems, elem)
 	}
 	for peer, containers := range elemsByPeer {
 		for _, elemsForPeer := range containers {
+			if len(elemsForPeer.elems) == 0 {
+				device.PutOutboundElementsContainer(elemsForPeer)
+				continue
+			}
 			peer.StagePackets(elemsForPeer)
 		}
 		peer.SendStagedPackets()
@@ -155,7 +180,7 @@ func (peer *Peer) WritePackets(packets [][]byte) {
 		}
 		elemsForPeer := device.GetOutboundElementsContainer()
 		for _, packet := range batch {
-			if elem := device.newInputElement(packet); elem != nil {
+			if elem := device.newInputElement(true, packet); elem != nil {
 				elemsForPeer.elems = append(elemsForPeer.elems, elem)
 			}
 		}

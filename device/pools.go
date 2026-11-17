@@ -37,6 +37,21 @@ func (p *WaitPool) Get() any {
 	return p.pool.Get()
 }
 
+// TryGet is like Get but reports false instead of waiting when the pool is at
+// its limit.
+func (p *WaitPool) TryGet() (any, bool) {
+	if p.max != 0 {
+		p.lock.Lock()
+		if p.count >= p.max {
+			p.lock.Unlock()
+			return nil, false
+		}
+		p.count++
+		p.lock.Unlock()
+	}
+	return p.pool.Get(), true
+}
+
 func (p *WaitPool) Put(x any) {
 	p.pool.Put(x)
 	if p.max == 0 {
@@ -156,6 +171,47 @@ func (device *Device) getSmallPacketBuf() *packetBuf {
 	b := device.pool.smallPacketBufs.Get().(*packetBuf)
 	b.incRef()
 	return b
+}
+
+// tryGetSmallPacketBuf and tryGetPacketBuf are the non-waiting forms used by
+// packet injection, which runs on the caller's goroutine.
+func (device *Device) tryGetSmallPacketBuf() *packetBuf {
+	b, ok := device.pool.smallPacketBufs.TryGet()
+	if !ok {
+		return nil
+	}
+	buf := b.(*packetBuf)
+	buf.incRef()
+	return buf
+}
+
+func (device *Device) tryGetPacketBuf() *packetBuf {
+	b, ok := device.pool.packetBufs.TryGet()
+	if !ok {
+		return nil
+	}
+	buf := b.(*packetBuf)
+	buf.incRef()
+	return buf
+}
+
+func (device *Device) tryGetOutboundElement() *QueueOutboundElement {
+	e, ok := device.pool.outboundElements.TryGet()
+	if !ok {
+		return nil
+	}
+	elem := e.(*QueueOutboundElement)
+	elem.plaintextOffset = 0
+	elem.nonce = 0
+	return elem
+}
+
+func (device *Device) tryGetOutboundElementsContainer() *QueueOutboundElementsContainer {
+	c, ok := device.pool.outboundElementsContainer.TryGet()
+	if !ok {
+		return nil
+	}
+	return c.(*QueueOutboundElementsContainer)
 }
 
 func (device *Device) getPacketBuf() *packetBuf {
