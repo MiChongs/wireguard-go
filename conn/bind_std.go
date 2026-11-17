@@ -51,6 +51,7 @@ type StdNetBind struct {
 	egressProvider      EgressProvider
 	onRead              func(size int)
 	onWrite             func(size int)
+	disableGSO          bool
 	reservedAccess      sync.RWMutex
 	reservedForEndpoint map[netip.AddrPort][3]uint8
 
@@ -224,7 +225,7 @@ again:
 	}
 	var fns []ReceiveFunc
 	if v4conn != nil {
-		s.ipv4TxOffload, s.ipv4RxOffload = supportsUDPOffload(v4conn)
+		s.ipv4TxOffload, s.ipv4RxOffload = s.supportsUDPOffload(v4conn)
 		if batchIO {
 			v4pc = ipv4.NewPacketConn(v4conn)
 			s.ipv4PC = v4pc
@@ -247,7 +248,7 @@ again:
 		s.ipv4 = v4conn
 	}
 	if v6conn != nil {
-		s.ipv6TxOffload, s.ipv6RxOffload = supportsUDPOffload(v6conn)
+		s.ipv6TxOffload, s.ipv6RxOffload = s.supportsUDPOffload(v6conn)
 		if batchIO {
 			v6pc = ipv6.NewPacketConn(v6conn)
 			s.ipv6PC = v6pc
@@ -316,6 +317,22 @@ func (s *StdNetBind) receiveEgress(slab []byte, packets []ReceivedPacket) (int, 
 // SetEgressProvider routes destinations through provider. Call it before Open.
 func (s *StdNetBind) SetEgressProvider(provider EgressProvider) {
 	s.egressProvider = provider
+}
+
+// SetDisableGSO prohibits UDP send segmentation while keeping batch I/O and
+// UDP GRO. Call it before Open; it persists across Close and Open.
+func (s *StdNetBind) SetDisableGSO(disable bool) {
+	s.disableGSO = disable
+}
+
+// DisableGSO reports the policy set by SetDisableGSO.
+func (s *StdNetBind) DisableGSO() bool {
+	return s.disableGSO
+}
+
+func (s *StdNetBind) supportsUDPOffload(conn *net.UDPConn) (txOffload, rxOffload bool) {
+	txOffload, rxOffload = supportsUDPOffload(conn)
+	return txOffload && !s.disableGSO, rxOffload
 }
 
 // SetIOActivityFuncs sets callbacks invoked once per receive and send syscall batch:
